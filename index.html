@@ -76,6 +76,10 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ink2);margin:18px
 .swrow .lbl{font-size:16px;font-weight:600}
 .swrow .sub{font-size:13px;color:var(--ink2);margin-top:2px;line-height:1.4}
 .switch{width:52px;height:32px;border-radius:999px;background:var(--fill);position:relative;cursor:pointer;flex-shrink:0;transition:background .25s}
+.stepper{display:flex;align-items:center;gap:14px;flex-shrink:0}
+.stepper button{width:32px;height:32px;border:none;border-radius:50%;background:var(--fill);color:var(--accInk);font-size:18px;font-weight:700;font-family:inherit;cursor:pointer;transition:transform .28s cubic-bezier(.34,1.56,.64,1),background .2s}
+.stepper button:active{transform:scale(.85);transition:transform .1s ease-out;background:var(--card2)}
+.stepper .val{font-family:var(--rd);font-size:18px;font-weight:800;min-width:22px;text-align:center}
 .switch::after{content:'';position:absolute;top:2px;left:2px;width:28px;height:28px;border-radius:50%;background:#fff;transition:left .32s cubic-bezier(.34,1.56,.64,1),width .1s,left .1s;box-shadow:0 2px 6px rgba(0,0,0,.4)}
 .switch.on{background:var(--green)}
 .switch.on::after{left:22px}
@@ -284,7 +288,7 @@ function gerarTorneioDuplas(duplas){
 /* ================= ESTADO ================= */
 let T=null,tela='home',aba='rodadas',rodAtual=0;
 const novoVazio=()=>({editId:null,nome:'',nomes:[],modo:'individual',equil:false,niveis:{},crit:'vitorias',
-  regras:{tipo:'game',pontos:6,vantagem:false}});
+  regras:{tipo:'game',pontos:6,vantagem:false},quadras:1});
 let novo=novoVazio();
 function torneios(){return store.get('torneios')||[]}
 function salvarT(){
@@ -302,6 +306,41 @@ function fmtLabel(t){
   const r=regrasDe(t);
   if(r.tipo==='livre')return'Soma livre';
   return`Game até ${r.pontos}${r.vantagem?' · vant. 2':''}`;
+}
+/* jogos por rodada, sem sortear duplas de verdade — só a grade (rápido mesmo em grupos grandes) */
+function preverJogosPorRodada(n,modo){
+  if(modo==='duplas'){
+    if(n%2!==0)return null;
+    const m=n/2; if(m<2)return null;
+    return gerarPares(m).map(rd=>rd.pares.length);
+  }
+  if(n>12)return null; // acima disso a otimização exata pode pesar durante a digitação
+  return gerarTorneioIndividual(n).map(rd=>rd.jogos.length);
+}
+function minutosPorJogo(regras){
+  if(regras.tipo==='livre')return 15;
+  let m = regras.pontos===4?10:15;
+  if(regras.vantagem)m+=5;
+  return m;
+}
+function estimarTempo(n,modo,regras,quadras){
+  quadras=Math.max(1,quadras||1);
+  const minJogo=minutosPorJogo(regras);
+  const porRodada=preverJogosPorRodada(n,modo);
+  if(porRodada){
+    let min=0;
+    porRodada.forEach((qtd,ix)=>{min+=Math.ceil(qtd/quadras)*minJogo; if(ix<porRodada.length-1)min+=2});
+    return {min,jogos:porRodada.reduce((a,b)=>a+b,0),rodadas:porRodada.length};
+  }
+  // grupos grandes no modo individual: aproximação direta, sem montar a grade otimizada
+  const jogos=Math.round(n*(n-1)/4);
+  const rodadas=gerarPares(n).length;
+  const min=Math.ceil(jogos/quadras)*minJogo + Math.max(0,rodadas-1)*2;
+  return {min,jogos,rodadas};
+}
+function fmtDuracao(min){
+  const h=Math.floor(min/60),m=Math.round(min%60);
+  return h>0?`${h}h${m>0?String(m).padStart(2,'0')+'min':''}`:`${m}min`;
 }
 function progresso(t){
   let tot=0,ok=0;
@@ -469,7 +508,21 @@ function vNovo(){
         <option value="vitorias" ${novo.crit==='vitorias'?'selected':''}>Vitórias → saldo de pontos</option>
         <option value="pontos" ${novo.crit==='pontos'?'selected':''}>Soma de pontos → saldo</option>
       </select>
+      <div class="swrow">
+        <div><div class="lbl">Quadras disponíveis</div>
+        <div class="sub">Os jogos de cada rodada se dividem entre as quadras — mais quadras, torneio mais rápido</div></div>
+        <div class="stepper">
+          <button type="button" data-court="-1">−</button>
+          <span class="val">${novo.quadras}</span>
+          <button type="button" data-court="1">+</button>
+        </div>
+      </div>
     </div>
+    ${(()=>{ 
+      if(novo.nomes.length<4)return'';
+      const est=estimarTempo(novo.nomes.length, novo.modo, novo.regras, novo.quadras);
+      return `<div class="hint" style="text-align:center;margin-top:16px">≈ <b>${fmtDuracao(est.min)}</b> de torneio · ${est.jogos} jogos · ${est.rodadas} rodadas · ${novo.quadras} quadra${novo.quadras>1?'s':''}</div>`;
+    })()}
     <button class="btn" id="bGerar">${editando?'Salvar alterações':novo.modo==='duplas'?'Sortear duplas e gerar':'Gerar rodízio'}</button>`;
 }
 
@@ -579,7 +632,7 @@ function criarOuSalvar(){
   if(editando){
     const t=torneios().find(x=>x.id===novo.editId);
     t.nome=novo.nome.trim()||t.nome;
-    t.criterio=novo.crit;t.regras={...novo.regras};delete t.fmt;
+    t.criterio=novo.crit;t.regras={...novo.regras};t.quadras=novo.quadras||1;delete t.fmt;
     if(!novo._travado){
       t.jogadores=novo.nomes.slice();t.modo=novo.modo;t.equil=novo.equil;t.niveis={...novo.niveis};
       const n=t.jogadores.length;
@@ -603,7 +656,7 @@ function criarOuSalvar(){
   T={id:'t'+Date.now(),nome:novo.nome.trim()||('Super '+n),
      data:new Date().toLocaleDateString('pt-BR'),jogadores:novo.nomes.slice(),
      modo:novo.modo,equil:novo.equil,niveis:{...novo.niveis},duplas,
-     criterio:novo.crit,regras:{...novo.regras},rodadas};
+     criterio:novo.crit,regras:{...novo.regras},quadras:novo.quadras||1,rodadas};
   salvarT();aba='rodadas';rodAtual=0;tela='torneio';render();
 }
 function bind(){
@@ -615,7 +668,7 @@ function bind(){
   on('#bEditar','click',()=>{
     const p=progresso(T);
     novo={editId:T.id,_travado:p.ok>0,nome:T.nome,nomes:T.jogadores.slice(),modo:T.modo||'individual',
-      equil:!!T.equil,niveis:{...(T.niveis||{})},crit:T.criterio,regras:{...regrasDe(T)}};
+      equil:!!T.equil,niveis:{...(T.niveis||{})},crit:T.criterio,regras:{...regrasDe(T)},quadras:T.quadras||1};
     nav(()=>{tela='novo';render()});
   });
   on('[data-open]','click',e=>{
@@ -663,6 +716,11 @@ function bind(){
   on('[data-tipo]','click',e=>{novo.regras.tipo=e.target.dataset.tipo;render()});
   on('[data-pts]','click',e=>{novo.regras.pontos=+e.target.dataset.pts;render()});
   on('#swVant','click',()=>{novo.regras.vantagem=!novo.regras.vantagem;render()});
+  on('[data-court]','click',e=>{
+    const d=+e.target.dataset.court;
+    novo.quadras=Math.max(1,Math.min(20,(novo.quadras||1)+d));
+    render();
+  });
   on('#bGerar','click',()=>nav(criarOuSalvar));
   on('#bSortear','click',()=>{
     T.duplas=montarDuplas(T.jogadores.length,T.niveis||{},T.equil);
