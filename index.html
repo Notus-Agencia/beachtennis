@@ -687,6 +687,9 @@ function bind(){
     catch(e){prompt('Copie manualmente:',txt)}
   });
 }
+/* iOS Safari só aplica :active (o efeito de mola nos botões) se existir
+   ALGUM listener de toque na página — sem isso, todo :active é ignorado */
+document.addEventListener('touchstart', function(){}, {passive:true});
 aplicarTema();
 render();
 </script>
