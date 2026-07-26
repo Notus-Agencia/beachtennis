@@ -133,6 +133,15 @@ label{display:block;font-size:13px;font-weight:600;color:var(--ink2);margin:18px
 .gwarn.show{display:block}
 .duplas{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 2px}
 .dupla{background:var(--card);border-radius:14px;padding:10px 14px;font-size:14.5px;font-weight:700}
+.pickchip{padding:11px 16px;border-radius:999px;background:var(--fill);font-family:var(--rd);font-size:15px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:background .22s,color .22s,transform .28s cubic-bezier(.34,1.56,.64,1)}
+.pickchip.sel{background:var(--acc);color:#0A0A0A;transform:scale(1.04)}
+.pickchip:active{transform:scale(.92);transition:transform .1s ease-out}
+.pickchip .lvl{font-size:10px;font-weight:800;opacity:.65}
+.duplarow{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:.5px solid var(--sep)}
+.duplarow:last-child{border-bottom:none}
+.duplarow .nm{font-size:15px;font-weight:700}
+.duplarow .undo{color:var(--red);font-size:14px;font-weight:600;cursor:pointer;padding:6px 4px}
+.btn.dis{opacity:.35;pointer-events:none}
 .dupla small{display:block;font-family:var(--rd);font-size:10.5px;font-weight:800;color:var(--ink3);letter-spacing:.8px;text-transform:uppercase}
 .hero{border-radius:24px;padding:20px;margin:14px 0 12px;color:#0A0A0A;background:linear-gradient(135deg,#E2FF6A 0%,#A8F000 55%,#5BD960 100%);box-shadow:0 14px 40px rgba(155,232,0,.25)}
 .hero .tag{font-family:var(--rd);font-size:12px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;opacity:.6}
@@ -264,8 +273,8 @@ function gerarTorneioIndividual(n){
   }
   return out;
 }
-function montarDuplas(n,niveis,equil){
-  const idx=[...Array(n).keys()];
+function montarDuplasSubset(indices,niveis,equil){
+  const idx=indices.slice();
   for(let i=idx.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[idx[i],idx[j]]=[idx[j],idx[i]]}
   const duplas=[];
   if(equil){
@@ -277,6 +286,9 @@ function montarDuplas(n,niveis,equil){
   }
   return duplas;
 }
+function montarDuplas(n,niveis,equil){
+  return montarDuplasSubset([...Array(n).keys()],niveis,equil);
+}
 function gerarTorneioDuplas(duplas){
   return gerarPares(duplas.length).map(rd=>({
     folgas:rd.folgaFixa>=0?duplas[rd.folgaFixa].slice():[],
@@ -287,6 +299,7 @@ function gerarTorneioDuplas(duplas){
 
 /* ================= ESTADO ================= */
 let T=null,tela='home',aba='rodadas',rodAtual=0;
+let pareamento=null; // {jogadores,niveis,equil,pares:[[i,j],...],selecionado,destino:'novo'|'torneio'}
 const novoVazio=()=>({editId:null,nome:'',nomes:[],modo:'individual',equil:false,niveis:{},crit:'vitorias',
   regras:{tipo:'game',pontos:6,vantagem:false},quadras:1});
 let novo=novoVazio();
@@ -405,9 +418,11 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 function render(){
+  if(tela==='duplas'&&!pareamento)tela='home'; // guarda: nunca renderiza a tela de duplas sem estado
   const app=$('#app');
   if(tela==='home')app.innerHTML=vHome();
   else if(tela==='novo')app.innerHTML=vNovo();
+  else if(tela==='duplas')app.innerHTML=vDuplas();
   else app.innerHTML=vTorneio();
   bind();
 }
@@ -523,7 +538,34 @@ function vNovo(){
       const est=estimarTempo(novo.nomes.length, novo.modo, novo.regras, novo.quadras);
       return `<div class="hint" style="text-align:center;margin-top:16px">≈ <b>${fmtDuracao(est.min)}</b> de torneio · ${est.jogos} jogos · ${est.rodadas} rodadas · ${novo.quadras} quadra${novo.quadras>1?'s':''}</div>`;
     })()}
-    <button class="btn" id="bGerar">${editando?'Salvar alterações':novo.modo==='duplas'?'Sortear duplas e gerar':'Gerar rodízio'}</button>`;
+    <button class="btn" id="bGerar">${editando?(novo.modo==='duplas'&&!novo._travado?'Editar duplas':'Salvar alterações'):(novo.modo==='duplas'?'Montar duplas':'Gerar rodízio')}</button>`;
+}
+
+function vDuplas(){
+  const p=pareamento;
+  const usados=new Set(p.pares.flat());
+  const disponiveis=p.jogadores.map((_,i)=>i).filter(i=>!usados.has(i));
+  const completo=disponiveis.length===0 && p.pares.length>=2;
+  const totalDuplas=Math.floor(p.jogadores.length/2);
+  return `
+    <div class="nav"><span class="backbtn" id="bVoltarDuplas">${icoBack} Cancelar</span></div>
+    <div class="lg-title">Monte as duplas</div>
+    <div class="subtitle">Toque em dois jogadores pra formar uma dupla · ${p.pares.length} de ${totalDuplas} prontas</div>
+    ${disponiveis.length?`
+    <div class="section">Disponíveis</div>
+    <div class="chiprow">${disponiveis.map(i=>`<div class="pickchip ${p.selecionado===i?'sel':''}" data-pick="${i}">${esc(p.jogadores[i])}${p.equil&&p.niveis[i]?` <span class="lvl">${LEVEL_LABEL[p.niveis[i]]}</span>`:''}</div>`).join('')}</div>
+    <button class="btn sec mini" id="bSortearResto" style="margin-top:12px">Sortear o restante</button>
+    `:''}
+    ${p.pares.length?`
+    <div class="section">Duplas prontas</div>
+    <div class="card">${p.pares.map((par,ix)=>`
+      <div class="duplarow">
+        <div class="nm">${esc(p.jogadores[par[0]])} + ${esc(p.jogadores[par[1]])}</div>
+        <span class="undo" data-unpair="${ix}">Desfazer</span>
+      </div>`).join('')}</div>
+    `:''}
+    <button class="btn sec" id="bRecomecarDuplas" style="margin-top:14px">Recomeçar duplas</button>
+    <button class="btn ${completo?'':'dis'}" id="bConfirmarDuplas">${p.destino==='torneio'?'Salvar duplas':'Gerar rodízio'}</button>`;
 }
 
 function vTorneio(){
@@ -538,7 +580,7 @@ function vTorneio(){
     ${T.modo==='duplas'?`
       <div class="section" style="margin-top:16px">Duplas ${T.equil?'· equilibradas por nível':''}</div>
       <div class="duplas">${T.duplas.map((d,i)=>`<div class="dupla"><small>Dupla ${i+1}</small>${esc(J[d[0]])} + ${esc(J[d[1]])}</div>`).join('')}</div>
-      ${locked?'':'<button class="btn sec mini" id="bSortear">↻ &nbsp;Re-sortear duplas</button>'}`:''}
+      ${locked?'':'<button class="btn sec mini" id="bEditarDuplas">✏️ &nbsp;Editar duplas</button>'}`:''}
     ${perf?'':`<div class="aviso">Com ${n} jogadores o rodízio 100% perfeito é impossível — geramos o máximo: todas as duplas acontecem, só 1 repetida (marcada). Perfeito com 4, 5, 8, 9, 12 ou 13.</div>`}
     <div class="rsel">${T.rodadas.map((r,i)=>`<div class="rp ${i===rodAtual?'on':''} ${rodadaCompleta(r)?'done':''}" data-rod="${i}"><span class="ck"></span>R${i+1}</div>`).join('')}</div>
     ${rd.extra?'<div class="folga">⚡ <b>Rodada extra</b> — completa as duplas que faltavam</div>':''}
@@ -614,7 +656,7 @@ function atualizarJogoUI(ri,gi){
   if(t)t.textContent=`${p.ok} de ${p.tot} jogos lançados`;
   const pill=document.querySelector(`[data-rod="${ri}"]`);
   if(pill)pill.classList.toggle('done',rodadaCompleta(T.rodadas[ri]));
-  const srt=document.getElementById('bSortear');
+  const srt=document.getElementById('bEditarDuplas');
   if(srt&&p.ok>0)srt.remove();
 }
 
@@ -627,6 +669,42 @@ function aplicarTema(){
 }
 
 /* ================= AÇÕES ================= */
+/* ---- montagem manual de duplas ---- */
+function abrirMontagemDuplas(){
+  const n=novo.nomes.length;
+  if(n<4){alert('Mínimo de 4 jogadores');return}
+  if(n%2!==0){alert('Duplas fixas exigem número par de jogadores');return}
+  let pares;
+  if(novo.editId && T && T.id===novo.editId && T.duplas && T.jogadores.length===n){
+    pares=T.duplas.map(x=>x.slice()); // edição: parte do pareamento atual, não sorteia de novo
+  }else{
+    pares=montarDuplasSubset([...Array(n).keys()],novo.niveis,novo.equil);
+  }
+  pareamento={jogadores:novo.nomes.slice(),niveis:{...novo.niveis},equil:novo.equil,pares,selecionado:null,destino:'novo'};
+  nav(()=>{tela='duplas';render()});
+}
+function finalizarComDuplas(duplas){
+  const editando=!!novo.editId;
+  const rodadas=gerarTorneioDuplas(duplas);
+  rodadas.forEach(rd=>rd.placares=rd.jogos.map(()=>['','']));
+  if(editando){
+    const t=torneios().find(x=>x.id===novo.editId);
+    t.nome=novo.nome.trim()||t.nome;
+    t.criterio=novo.crit;t.regras={...novo.regras};t.quadras=novo.quadras||1;delete t.fmt;
+    t.jogadores=novo.nomes.slice();t.modo='duplas';t.equil=novo.equil;t.niveis={...novo.niveis};
+    t.duplas=duplas;t.rodadas=rodadas;
+    T=t;
+  }else{
+    T={id:'t'+Date.now(),nome:novo.nome.trim()||('Super '+novo.nomes.length),
+       data:new Date().toLocaleDateString('pt-BR'),jogadores:novo.nomes.slice(),
+       modo:'duplas',equil:novo.equil,niveis:{...novo.niveis},duplas,
+       criterio:novo.crit,regras:{...novo.regras},quadras:novo.quadras||1,rodadas};
+  }
+  salvarT();
+  pareamento=null;
+  aba='rodadas';rodAtual=0;tela='torneio';render();
+}
+
 function criarOuSalvar(){
   const editando=!!novo.editId;
   if(editando){
@@ -721,12 +799,55 @@ function bind(){
     novo.quadras=Math.max(1,Math.min(20,(novo.quadras||1)+d));
     render();
   });
-  on('#bGerar','click',()=>nav(criarOuSalvar));
-  on('#bSortear','click',()=>{
-    T.duplas=montarDuplas(T.jogadores.length,T.niveis||{},T.equil);
-    T.rodadas=gerarTorneioDuplas(T.duplas);
-    T.rodadas.forEach(rd=>rd.placares=rd.jogos.map(()=>['','']));
-    salvarT();rodAtual=0;nav(render);
+  on('#bGerar','click',()=>{
+    if(novo.modo==='duplas' && !(novo.editId && novo._travado)) abrirMontagemDuplas();
+    else nav(criarOuSalvar);
+  });
+  on('#bEditarDuplas','click',()=>{
+    pareamento={jogadores:T.jogadores.slice(),niveis:{...(T.niveis||{})},equil:!!T.equil,
+      pares:T.duplas.map(x=>x.slice()),selecionado:null,destino:'torneio'};
+    nav(()=>{tela='duplas';render()});
+  });
+  on('#bVoltarDuplas','click',()=>{
+    const dest=pareamento.destino; pareamento=null;
+    nav(()=>{tela=dest==='torneio'?'torneio':'novo';render()});
+  });
+  on('[data-pick]','click',e=>{
+    const i=+e.target.closest('[data-pick]').dataset.pick;
+    if(pareamento.selecionado===null)pareamento.selecionado=i;
+    else if(pareamento.selecionado===i)pareamento.selecionado=null;
+    else{pareamento.pares.push([pareamento.selecionado,i]);pareamento.selecionado=null}
+    render();
+  });
+  on('[data-unpair]','click',e=>{
+    pareamento.pares.splice(+e.target.dataset.unpair,1);
+    render();
+  });
+  on('#bSortearResto','click',()=>{
+    const usados=new Set(pareamento.pares.flat());
+    const disp=pareamento.jogadores.map((_,i)=>i).filter(i=>!usados.has(i));
+    pareamento.pares.push(...montarDuplasSubset(disp,pareamento.niveis,pareamento.equil));
+    pareamento.selecionado=null;
+    render();
+  });
+  on('#bRecomecarDuplas','click',()=>{
+    pareamento.pares=[];pareamento.selecionado=null;render();
+  });
+  on('#bConfirmarDuplas','click',()=>{
+    const usados=new Set(pareamento.pares.flat());
+    const disp=pareamento.jogadores.map((_,i)=>i).filter(i=>!usados.has(i));
+    if(disp.length||pareamento.pares.length<2){alert('Ainda tem jogador sem dupla');return}
+    const pares=pareamento.pares.map(x=>x.slice());
+    const destino=pareamento.destino;
+    nav(()=>{
+      if(destino==='torneio'){
+        T.duplas=pares;T.rodadas=gerarTorneioDuplas(pares);
+        T.rodadas.forEach(rd=>rd.placares=rd.jogos.map(()=>['','']));
+        salvarT();pareamento=null;rodAtual=0;aba='rodadas';tela='torneio';render();
+      }else{
+        finalizarComDuplas(pares);
+      }
+    });
   });
   on('[data-rod]','click',e=>{rodAtual=+e.target.closest('[data-rod]').dataset.rod;nav(render)});
   on('[data-aba]','click',e=>{aba=e.target.closest('[data-aba]').dataset.aba;nav(render)});
