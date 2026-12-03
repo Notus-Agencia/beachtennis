@@ -1,0 +1,12 @@
+{
+  "name": "dormencia",
+  "private": true,
+  "description": "Diário de dormência: marque no corpo 3D, cronometre e exporte para a consulta.",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --format=iife --target=es2019 --outfile=app.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "three": "^0.180.0"
+  }
+}
